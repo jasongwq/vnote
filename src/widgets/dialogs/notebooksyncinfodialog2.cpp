@@ -39,6 +39,7 @@ const char *const kBackendComboName = "syncBackendCombo";
 const char *const kWebdavUsernameEditName = "webdavUsernameEdit";
 const char *const kWebdavHintName = "webdavHint";
 const char *const kTakeoverCheckBoxName = "takeoverRemoteCheckBox";
+const char *const kIgnoreTlsErrorsCheckBoxName = "ignoreTlsErrorsCheckBox";
 const char *const kRemoteUrlEditName = "remoteUrlEdit";
 const char *const kRemoteUrlHintLabelName = "remoteUrlHintLabel";
 const char *const kPatEditName = "patEdit";
@@ -94,6 +95,10 @@ NotebookSyncInfoDialog2::NotebookSyncInfoDialog2(ServiceLocator &p_services,
                 m_lastAppliedBackend = QStringLiteral("git");
               }
               setBackend(m_lastAppliedBackend);
+              if (m_ignoreTlsErrorsCheckBox) {
+                m_lastAppliedIgnoreTlsErrors = m_controller->ignoreTlsErrors();
+                m_ignoreTlsErrorsCheckBox->setChecked(m_lastAppliedIgnoreTlsErrors);
+              }
               if (m_notebookNameLabel && !p_name.isEmpty()) {
                 m_notebookNameLabel->setText(p_name);
               }
@@ -242,6 +247,16 @@ void NotebookSyncInfoDialog2::setupUI() {
          "use the existing files as the initial sync baseline"));
   formLayout->addRow(m_takeoverCheckBox);
   connect(m_takeoverCheckBox, &QCheckBox::toggled, this, &NotebookSyncInfoDialog2::onFieldEdited);
+
+  m_ignoreTlsErrorsCheckBox = new QCheckBox(
+      tr("Ignore TLS certificate errors (including revocation)"), centralWidget);
+  m_ignoreTlsErrorsCheckBox->setObjectName(QLatin1String(kIgnoreTlsErrorsCheckBoxName));
+  m_ignoreTlsErrorsCheckBox->setToolTip(
+      tr("Insecure: skip certificate chain, hostname and revocation checks. Only use this with "
+         "a trusted WebDAV server whose certificate cannot be validated"));
+  formLayout->addRow(m_ignoreTlsErrorsCheckBox);
+  connect(m_ignoreTlsErrorsCheckBox, &QCheckBox::toggled, this,
+          &NotebookSyncInfoDialog2::onFieldEdited);
 
   m_gitUsernameEdit = WidgetsFactory::createUrlUserNameEdit(m_remoteUrlEdit, centralWidget);
   m_gitUsernameEdit->setObjectName(QLatin1String(kGitUsernameEditName));
@@ -399,7 +414,9 @@ bool NotebookSyncInfoDialog2::changesPending() const {
          (m_remoteUrlEdit->text() != m_lastAppliedRemoteUrl ||
           m_backendCombo->currentData().toString() != m_lastAppliedBackend ||
           !m_patEdit->text().isEmpty() || !m_webdavUsernameEdit->text().isEmpty() ||
-          (m_takeoverCheckBox && m_takeoverCheckBox->isChecked()));
+          (m_takeoverCheckBox && m_takeoverCheckBox->isChecked()) ||
+          (m_ignoreTlsErrorsCheckBox && m_ignoreTlsErrorsCheckBox->isChecked() !=
+                                            m_lastAppliedIgnoreTlsErrors));
 }
 
 void NotebookSyncInfoDialog2::onFieldEdited() { refreshDirtyButtons(); }
@@ -450,6 +467,17 @@ void NotebookSyncInfoDialog2::applySettings(bool p_closeOnSuccess) {
            "downloaded, VNote will create the notebook identity and use the existing files as the "
            "initial sync baseline.\n\nThe local notebook root must be empty. Collections with "
            "partial VNote metadata or synchronization state will be refused.\n\nContinue?"),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer != QMessageBox::Yes) {
+      return;
+    }
+  }
+  if (settings.m_ignoreTlsErrors) {
+    const auto answer = QMessageBox::warning(
+        this, tr("Insecure TLS option"),
+        tr("This disables certificate chain, hostname and revocation verification for the "
+           "WebDAV connection. An attacker could impersonate the server and read or modify "
+           "your notes. Only continue if you trust the server and network.\n\nContinue?"),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (answer != QMessageBox::Yes) {
       return;
@@ -641,6 +669,7 @@ SyncSettings NotebookSyncInfoDialog2::enteredSettings() const {
   }
   settings.m_credentials.m_secret = m_patEdit->text();
   settings.m_takeoverRemoteContent = m_takeoverCheckBox && m_takeoverCheckBox->isChecked();
+  settings.m_ignoreTlsErrors = m_ignoreTlsErrorsCheckBox && m_ignoreTlsErrorsCheckBox->isChecked();
   return settings;
 }
 
@@ -698,6 +727,12 @@ void NotebookSyncInfoDialog2::refreshBackendFields() {
   m_takeoverCheckBox->setEnabled(takeoverAvailable && !m_applying);
   if (!takeoverAvailable) {
     m_takeoverCheckBox->setChecked(false);
+  }
+  const bool webdav = backend == QLatin1String("webdav") && !m_rawNotebook;
+  m_ignoreTlsErrorsCheckBox->setVisible(webdav);
+  m_ignoreTlsErrorsCheckBox->setEnabled(webdav && !m_applying);
+  if (!webdav) {
+    m_ignoreTlsErrorsCheckBox->setChecked(false);
   }
   m_gitUsernameLabel->setVisible(git && !m_rawNotebook);
   m_gitUsernameEdit->setVisible(git && !m_rawNotebook);
