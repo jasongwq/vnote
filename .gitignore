@@ -25,6 +25,9 @@ nul
 .kilo/
 .superpowers/
 
+# Git worktrees (isolated feature workspaces).
+.worktrees/
+
 # GitHub Spec Kit related files.
 .claude
 .specify

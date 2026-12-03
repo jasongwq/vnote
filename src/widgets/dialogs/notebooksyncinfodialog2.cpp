@@ -2,6 +2,7 @@
 
 #include <memory>
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFont>
@@ -37,6 +38,7 @@ namespace {
 const char *const kBackendComboName = "syncBackendCombo";
 const char *const kWebdavUsernameEditName = "webdavUsernameEdit";
 const char *const kWebdavHintName = "webdavHint";
+const char *const kTakeoverCheckBoxName = "takeoverRemoteCheckBox";
 const char *const kRemoteUrlEditName = "remoteUrlEdit";
 const char *const kRemoteUrlHintLabelName = "remoteUrlHintLabel";
 const char *const kPatEditName = "patEdit";
@@ -232,6 +234,15 @@ void NotebookSyncInfoDialog2::setupUI() {
   m_webdavHint->setObjectName(QLatin1String(kWebdavHintName));
   formLayout->addRow(m_webdavHint);
 
+  m_takeoverCheckBox = new QCheckBox(tr("Take over the existing remote collection"), centralWidget);
+  m_takeoverCheckBox->setObjectName(QLatin1String(kTakeoverCheckBoxName));
+  m_takeoverCheckBox->setToolTip(
+      tr("Import files from a remote collection that is not yet managed by VNote. "
+         "The local notebook root must be empty; VNote will create its identity and "
+         "use the existing files as the initial sync baseline"));
+  formLayout->addRow(m_takeoverCheckBox);
+  connect(m_takeoverCheckBox, &QCheckBox::toggled, this, &NotebookSyncInfoDialog2::onFieldEdited);
+
   m_gitUsernameEdit = WidgetsFactory::createUrlUserNameEdit(m_remoteUrlEdit, centralWidget);
   m_gitUsernameEdit->setObjectName(QLatin1String(kGitUsernameEditName));
   m_gitUsernameEdit->setPlaceholderText(tr("Required by Gitee; optional for GitHub"));
@@ -387,7 +398,8 @@ bool NotebookSyncInfoDialog2::changesPending() const {
   return m_remoteUrlEdit &&
          (m_remoteUrlEdit->text() != m_lastAppliedRemoteUrl ||
           m_backendCombo->currentData().toString() != m_lastAppliedBackend ||
-          !m_patEdit->text().isEmpty() || !m_webdavUsernameEdit->text().isEmpty());
+          !m_patEdit->text().isEmpty() || !m_webdavUsernameEdit->text().isEmpty() ||
+          (m_takeoverCheckBox && m_takeoverCheckBox->isChecked()));
 }
 
 void NotebookSyncInfoDialog2::onFieldEdited() { refreshDirtyButtons(); }
@@ -431,6 +443,18 @@ void NotebookSyncInfoDialog2::applySettings(bool p_closeOnSuccess) {
     return;
   }
   const auto settings = enteredSettings();
+  if (settings.m_takeoverRemoteContent) {
+    const auto answer = QMessageBox::question(
+        this, tr("Take over existing remote content"),
+        tr("The remote collection will be imported into the new notebook: its files will be "
+           "downloaded, VNote will create the notebook identity and use the existing files as the "
+           "initial sync baseline.\n\nThe local notebook root must be empty. Collections with "
+           "partial VNote metadata or synchronization state will be refused.\n\nContinue?"),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer != QMessageBox::Yes) {
+      return;
+    }
+  }
   auto error = validateSyncSettings(settings, m_preCreateMode);
   if (error.isEmpty() && isPasswordSyncBackend(settings.m_backend) &&
       !settings.m_credentials.m_username.isEmpty() && settings.m_credentials.m_secret.isEmpty()) {
@@ -616,6 +640,7 @@ SyncSettings NotebookSyncInfoDialog2::enteredSettings() const {
     settings.m_credentials.m_username = m_webdavUsernameEdit->text();
   }
   settings.m_credentials.m_secret = m_patEdit->text();
+  settings.m_takeoverRemoteContent = m_takeoverCheckBox && m_takeoverCheckBox->isChecked();
   return settings;
 }
 
@@ -667,6 +692,13 @@ void NotebookSyncInfoDialog2::refreshBackendFields() {
                "credentials and data in plaintext. Notes remain ordinary files. "
                "Safe conditional writes are required; empty remote folders may be retained."));
   m_webdavHint->setVisible(passwordBackend && !m_rawNotebook);
+  const bool takeoverAvailable =
+      backend == QLatin1String("webdav") && (m_bootstrapMode || m_preCreateMode);
+  m_takeoverCheckBox->setVisible(takeoverAvailable);
+  m_takeoverCheckBox->setEnabled(takeoverAvailable && !m_applying);
+  if (!takeoverAvailable) {
+    m_takeoverCheckBox->setChecked(false);
+  }
   m_gitUsernameLabel->setVisible(git && !m_rawNotebook);
   m_gitUsernameEdit->setVisible(git && !m_rawNotebook);
   m_gitUsernameEdit->setEnabled(

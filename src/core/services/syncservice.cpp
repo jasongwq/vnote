@@ -295,6 +295,9 @@ QString SyncService::buildConfigJson(const QString &p_notebookId,
   const auto cfg = m_notebookCoreService->getNotebookConfig(p_notebookId);
   obj[QLatin1String(vxcore::kJsonKeyAutoSyncEnabled)] =
       cfg.value(QLatin1String(vxcore::kJsonKeyAutoSyncEnabled)).toBool(true);
+  if (p_settings.m_takeoverRemoteContent) {
+    obj[QLatin1String(vxcore::kJsonKeyTakeoverRemoteContent)] = true;
+  }
   return QString::fromUtf8(QJsonDocument(obj).toJson(QJsonDocument::Compact));
 }
 
