@@ -69,6 +69,12 @@ option(VNOTE_BUILD_TESTS "Build VNote and bundled editor tests" OFF)
 set(QHOTKEY_INSTALL OFF CACHE BOOL "Disable installing QHotKey" FORCE)
 add_subdirectory(libs)
 
+# CI workaround: vtextedit 4c2f435c's test_theme omits its own src include
+# path, so theme.cpp cannot find utils/editorinittrace.h when tests are on.
+if(TARGET test_theme)
+  target_include_directories(test_theme PRIVATE ${CMAKE_SOURCE_DIR}/libs/vtextedit/src)
+endif()
+
 # -----------------------------------------------------------------------------
 # QtKeychain (secure credential storage for git sync PAT)
 # -----------------------------------------------------------------------------
